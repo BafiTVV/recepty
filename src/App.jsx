@@ -128,109 +128,6 @@ function AuthScreen() {
   )
 }
 
-
-function PasswordSetupScreen({ session, onComplete }) {
-  const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
-
-  async function submit(event) {
-    event.preventDefault()
-    setError('')
-    setMessage('')
-
-    if (password.length < 8) {
-      setError('Heslo musí mít alespoň 8 znaků.')
-      return
-    }
-    if (password !== confirmPassword) {
-      setError('Zadaná hesla se neshodují.')
-      return
-    }
-
-    setLoading(true)
-    try {
-      const { data, error: updateError } = await supabase.auth.updateUser({
-        password,
-        data: {
-          ...(session?.user?.user_metadata || {}),
-          password_setup_complete: true
-        }
-      })
-
-      if (updateError) throw updateError
-      if (!data.user) throw new Error('Heslo se nepodařilo uložit. Zkus to znovu.')
-
-      onComplete(data.user)
-      setMessage('Heslo bylo nastaveno. Načítám tvoji kuchařku…')
-    } catch (err) {
-      setError(notifyError(err))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <main className="auth-page">
-      <section className="auth-card">
-        <div className="auth-brand">
-          <span className="brand-mark"><BookOpen size={23} /></span>
-          <div><strong>Moje recepty</strong><small>Osobní digitální kuchařka</small></div>
-        </div>
-        <div className="auth-intro">
-          <p className="eyebrow">PRVNÍ PŘIHLÁŠENÍ</p>
-          <h1>Vytvoření hesla</h1>
-          <p>Vítej v kuchařce. Než začneš, nastav si vlastní heslo pro další přihlašování.</p>
-        </div>
-        <form onSubmit={submit} className="auth-form">
-          <label className="field">
-            <span>Nové heslo</span>
-            <div className="input-with-icon">
-              <LockKeyhole size={17} />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-                placeholder="Alespoň 8 znaků"
-              />
-              <button type="button" className="password-toggle" onClick={() => setShowPassword(value => !value)} aria-label="Zobrazit heslo">
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </div>
-          </label>
-          <label className="field">
-            <span>Potvrzení hesla</span>
-            <div className="input-with-icon">
-              <LockKeyhole size={17} />
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                minLength={8}
-                required
-                value={confirmPassword}
-                onChange={event => setConfirmPassword(event.target.value)}
-                placeholder="Zadej heslo ještě jednou"
-              />
-            </div>
-          </label>
-          {error && <div className="notice error-notice"><AlertCircle size={17} />{error}</div>}
-          {message && <div className="notice success-notice"><Check size={17} />{message}</div>}
-          <button className="primary-button auth-submit" disabled={loading}>
-            {loading ? 'Ukládám heslo…' : 'Uložit heslo a pokračovat'}
-          </button>
-        </form>
-        <p className="auth-footnote">Toto nastavení se zobrazí pouze při prvním přihlášení přes pozvánku.</p>
-      </section>
-    </main>
-  )
-}
-
 function App() {
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -252,6 +149,12 @@ function App() {
   const [shareEmail, setShareEmail] = useState('')
   const [shareRole, setShareRole] = useState('viewer')
   const [loadingData, setLoadingData] = useState(false)
+  const [isAdmin, setIsAdmin] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
+  const [adminUsers, setAdminUsers] = useState([])
+  const [adminShares, setAdminShares] = useState([])
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false)
+  const [adminSearch, setAdminSearch] = useState('')
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -329,6 +232,17 @@ function App() {
     } finally {
       setLoadingData(false)
     }
+  }, [session?.user?.id])
+
+  useEffect(() => {
+    let active = true
+    if (!session?.user?.id) { setIsAdmin(false); setAdminUsers([]); setAdminOpen(false); return }
+    supabase.rpc('is_app_admin').then(({ data, error }) => {
+      if (!active) return
+      if (error) { console.error('Kontrola administrátora:', error); setIsAdmin(false) }
+      else setIsAdmin(data === true)
+    })
+    return () => { active = false }
   }, [session?.user?.id])
 
   useEffect(() => {
@@ -493,8 +407,8 @@ function App() {
   }
 
   async function toggleFavorite(recipe) {
-    if (recipe.owner_id !== session.user.id) {
-      setNotice('Oblíbené označení může zatím měnit pouze majitelka receptu.')
+    if (recipe.owner_id !== session.user.id && !isAdmin) {
+      setNotice('Oblíbené označení může měnit pouze majitelka receptu nebo administrátor.')
       return
     }
     const { error } = await supabase.from('recipes').update({ favorite: !recipe.favorite }).eq('id', recipe.id)
@@ -503,7 +417,7 @@ function App() {
   }
 
   async function deleteRecipe(recipe) {
-    if (recipe.owner_id !== session.user.id) return setNotice('Smazat recept může pouze jeho majitelka.')
+    if (recipe.owner_id !== session.user.id && !isAdmin) return setNotice('Smazat recept může pouze jeho majitelka nebo administrátor.')
     if (!window.confirm(`Opravdu chceš smazat recept „${recipe.title}“?`)) return
     setBusy(true)
     try {
@@ -569,6 +483,31 @@ function App() {
     }
   }
 
+  async function loadAdminUsers() {
+    if (!isAdmin) return
+    setAdminUsersLoading(true)
+    try {
+      const { data, error } = await supabase.rpc('admin_list_users')
+      if (error) throw error
+      setAdminUsers(data || [])
+      const { data: shareRows, error: shareError } = await supabase.from('recipe_shares').select('*').order('created_at', { ascending: false })
+      if (shareError) throw shareError
+      setAdminShares(shareRows || [])
+    } catch (error) { setNotice(notifyError(error)) }
+    finally { setAdminUsersLoading(false) }
+  }
+
+  useEffect(() => {
+    if (isAdmin && adminOpen) loadAdminUsers()
+  }, [isAdmin, adminOpen])
+
+  async function adminRemoveShare(shareId) {
+    if (!window.confirm('Opravdu chceš jako administrátor zrušit toto sdílení?')) return
+    const { error } = await supabase.from('recipe_shares').delete().eq('id', shareId)
+    if (error) setNotice(notifyError(error))
+    else { setAdminShares(rows => rows.filter(row => row.id !== shareId)); setNotice('Sdílení bylo zrušeno.') }
+  }
+
   async function signOut() {
     const { error } = await supabase.auth.signOut()
     if (error) setNotice(notifyError(error))
@@ -591,25 +530,9 @@ function App() {
   if (authLoading) return <div className="loading-screen"><div className="loading-mark"><BookOpen size={25} /></div><span>Načítám kuchařku…</span></div>
   if (!session) return <AuthScreen />
 
-  // Supabase u pozvaných uživatelů vrací invited_at. Dokud si nenastaví
-  // vlastní heslo, zůstane přístup do kuchařky na této obrazovce.
-  const needsPasswordSetup = Boolean(
-    session.user?.invited_at &&
-    session.user?.user_metadata?.password_setup_complete !== true
-  )
-
-  if (needsPasswordSetup) {
-    return (
-      <PasswordSetupScreen
-        session={session}
-        onComplete={user => setSession(current => current ? { ...current, user } : current)}
-      />
-    )
-  }
-
   const selectedRecipe = selected ? recipes.find(r => r.id === selected.id) || selected : null
   const isOwner = selectedRecipe?.owner_id === session.user.id
-  const canEdit = isOwner || allShares.some(s => s.recipe_id === selectedRecipe?.id && s.direction === 'incoming' && s.role === 'editor' && s.status === 'accepted')
+  const canEdit = isAdmin || isOwner || allShares.some(s => s.recipe_id === selectedRecipe?.id && s.direction === 'incoming' && s.role === 'editor' && s.status === 'accepted')
 
   return (
     <div className="app-shell">
@@ -619,6 +542,7 @@ function App() {
           <span><strong>Moje recepty</strong><small>Osobní digitální kuchařka</small></span>
         </button>
         <div className="top-actions">
+          {isAdmin && <button className="secondary-button compact-button" onClick={() => { setSelected(null); setAdminOpen(v => !v) }}><Users size={16} /> {adminOpen ? 'Zavřít administraci' : 'Administrace'}</button>}
           <span className="user-email"><UserRound size={15} />{session.user.email}</span>
           <button className="icon-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} title="Přepnout vzhled" aria-label="Přepnout vzhled">{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</button>
           <button className="icon-button" onClick={signOut} title="Odhlásit se" aria-label="Odhlásit se"><LogOut size={18} /></button>
@@ -628,6 +552,16 @@ function App() {
 
       {!selectedRecipe ? (
         <main className="home-page">
+          {isAdmin && adminOpen && <section className="admin-panel">
+            <div className="library-heading"><div><p className="eyebrow">SPRÁVA APLIKACE</p><h2>Administrace</h2></div><button className="secondary-button compact-button" onClick={loadAdminUsers} disabled={adminUsersLoading}><RefreshCw size={15} className={adminUsersLoading ? 'spin' : ''} /> Obnovit uživatele</button></div>
+            <div className="admin-stats"><div className="admin-stat"><strong>{adminUsers.length}</strong><span>registrovaných uživatelů</span></div><div className="admin-stat"><strong>{recipes.length}</strong><span>receptů dostupných administrátorovi</span></div><div className="admin-stat"><strong>{adminShares.length}</strong><span>záznamů sdílení</span></div></div>
+            <label className="search-box admin-search"><Search size={17} /><input value={adminSearch} onChange={e => setAdminSearch(e.target.value)} placeholder="Hledat uživatele podle e-mailu nebo ID..." /></label>
+            <h3 className="admin-subheading">Uživatelé</h3>
+            {adminUsersLoading ? <p className="muted">Načítám uživatele…</p> : <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>E-mail</th><th>UUID</th><th>Registrace</th><th>Poslední přihlášení</th></tr></thead><tbody>{adminUsers.filter(u => `${u.email || ''} ${u.id}`.toLowerCase().includes(adminSearch.toLowerCase())).map(user => <tr key={user.id}><td>{user.email || 'Bez e-mailu'}</td><td><code>{user.id}</code></td><td>{user.created_at ? new Date(user.created_at).toLocaleDateString('cs-CZ') : '—'}</td><td>{user.last_sign_in_at ? new Date(user.last_sign_in_at).toLocaleString('cs-CZ') : 'Zatím se nepřihlásil'}</td></tr>)}</tbody></table>{!adminUsers.length && <p className="muted">Seznam uživatelů je prázdný nebo se nepodařilo načíst.</p>}</div>}
+            <h3 className="admin-subheading">Správa sdílení</h3>
+            <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Vlastník</th><th>Příjemce</th><th>Recept ID</th><th>Role</th><th>Stav</th><th>Akce</th></tr></thead><tbody>{adminShares.map(share => <tr key={share.id}><td>{adminUsers.find(u => u.id === share.owner_id)?.email || share.owner_id}</td><td>{adminUsers.find(u => u.id === share.user_id)?.email || share.user_id}</td><td><code>{share.recipe_id}</code></td><td>{share.role === 'editor' ? 'Editor' : 'Čtení'}</td><td>{share.status === 'accepted' ? 'Přijato' : 'Čeká'}</td><td><button className="text-button danger-text" onClick={() => adminRemoveShare(share.id)}>Zrušit</button></td></tr>)}</tbody></table>{!adminShares.length && <p className="muted">Žádná sdílení.</p>}</div>
+            <h3 className="admin-subheading">Správa receptů</h3><p className="muted">Administrátor vidí všechny recepty v seznamu níže. Po otevření receptu může upravovat jeho obsah nebo jej smazat.</p>
+          </section>}
           <section className="hero">
             <div className="hero-copy">
               <p className="eyebrow"><span className="eyebrow-line" /> MOJE KUCHAŘKA</p>
@@ -673,7 +607,7 @@ function App() {
           <div className="detail-layout">
             <section className="detail-main">
               <div className="detail-image-wrap">{selectedRecipe.image ? <img src={selectedRecipe.image} alt={selectedRecipe.title} className="detail-image" /> : <div className="image-placeholder detail-placeholder"><Utensils size={42} /><span>Fotografie receptu</span></div>}<span className="image-label">{selectedRecipe.category}</span></div>
-              <div className="detail-heading"><div><p className="eyebrow">MOJE KUCHAŘKA</p><h1>{selectedRecipe.title}</h1>{selectedRecipe.description && <p className="detail-description">{selectedRecipe.description}</p>}</div>{isOwner && <button className={`icon-button favorite-large ${selectedRecipe.favorite ? 'is-favorite' : ''}`} onClick={() => toggleFavorite(selectedRecipe)} aria-label="Oblíbený recept"><Heart size={22} fill={selectedRecipe.favorite ? 'currentColor' : 'none'} /></button>}</div>
+              <div className="detail-heading"><div><p className="eyebrow">MOJE KUCHAŘKA</p><h1>{selectedRecipe.title}</h1>{selectedRecipe.description && <p className="detail-description">{selectedRecipe.description}</p>}</div>{(isOwner || isAdmin) && <button className={`icon-button favorite-large ${selectedRecipe.favorite ? 'is-favorite' : ''}`} onClick={() => toggleFavorite(selectedRecipe)} aria-label="Oblíbený recept"><Heart size={22} fill={selectedRecipe.favorite ? 'currentColor' : 'none'} /></button>}</div>
               <div className="meta-row"><span><ChefHat size={17} /> {selectedRecipe.difficulty}</span>{selectedRecipe.prep_time && <span><Clock3 size={17} /> {selectedRecipe.prep_time}</span>}<span><Utensils size={17} /> {selectedRecipe.servings} porcí</span></div>
               <section className="recipe-section">
                 <div className="section-heading"><h2>Suroviny</h2><span className="muted">Přepočítat porce</span></div>
@@ -683,7 +617,7 @@ function App() {
               <section className="recipe-section"><h2>Postup přípravy</h2><ol className="steps-list">{selectedRecipe.steps.map((step, index) => <li key={step.id}><span className="step-number">{index + 1}</span><p>{step.instruction}</p></li>)}</ol></section>
             </section>
             <aside className="detail-aside">
-              <div className="aside-card"><p className="eyebrow">MOŽNOSTI RECEPTU</p>{canEdit && <button className="aside-action" onClick={() => openEdit(selectedRecipe)}><Pencil size={17} /> Upravit recept</button>}{isOwner && <button className="aside-action" onClick={() => setShareOpen(true)}><Share2 size={17} /> Sdílet recept</button>}<button className="aside-action" onClick={() => shareText(selectedRecipe)}><Mail size={17} /> Sdílet text receptu</button>{isOwner && <button className="aside-action danger-action" disabled={busy} onClick={() => deleteRecipe(selectedRecipe)}><Trash2 size={17} /> Smazat recept</button>}</div>
+              <div className="aside-card"><p className="eyebrow">MOŽNOSTI RECEPTU</p>{canEdit && <button className="aside-action" onClick={() => openEdit(selectedRecipe)}><Pencil size={17} /> Upravit recept</button>}{isOwner && <button className="aside-action" onClick={() => setShareOpen(true)}><Share2 size={17} /> Sdílet recept</button>}<button className="aside-action" onClick={() => shareText(selectedRecipe)}><Mail size={17} /> Sdílet text receptu</button>{(isOwner || isAdmin) && <button className="aside-action danger-action" disabled={busy} onClick={() => deleteRecipe(selectedRecipe)}><Trash2 size={17} /> Smazat recept</button>}</div>
               {isOwner && <div className="aside-card share-list-card"><p className="eyebrow">SDÍLENÍ TOHOTO RECEPTU</p>{outgoing.filter(s => s.recipe_id === selectedRecipe.id).length ? outgoing.filter(s => s.recipe_id === selectedRecipe.id).map(s => <div className="share-status" key={s.id}><span>{s.user_email || 'Pozvaná uživatelka'}</span><small>{s.status === 'accepted' ? 'Přijato' : 'Čeká na přijetí'} · {s.role === 'editor' ? 'Úpravy' : 'Čtení'}</small><button className="text-button danger-text" onClick={() => removeShare(s.id)}>Zrušit</button></div>) : <p className="muted">Zatím není sdílený.</p>}</div>}
             </aside>
           </div>

@@ -126,3 +126,21 @@
  .footer{padding:0 15px;font-size:9px}.detail-image-wrap{height:230px}.detail-heading h1{font-size:32px}.modal-backdrop{padding:8px}.editor-modal,.share-modal{border-radius:10px}.modal-header{padding:17px}.recipe-form,.share-form{padding:16px}.form-grid{grid-template-columns:1fr}.full-field{grid-column:auto}
  .ingredient-row{grid-template-columns:minmax(0,1fr) 70px 65px 27px;gap:4px}.ingredient-row input{padding:9px 6px;font-size:10px}.remove-row{width:27px}.form-footer{align-items:flex-start;flex-direction:column}.form-footer>div{width:100%}.form-footer>div button{flex:1}.auth-card{padding:23px}.invite-row{align-items:flex-start}.invite-row .primary-button{flex-shrink:0}
 }
+
+/* Administrace */
+.admin-panel { margin: 28px 0 8px; padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.admin-panel .library-heading { margin-bottom: 18px; }
+.admin-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin: 18px 0; }
+.admin-stat { display: flex; flex-direction: column; gap: 5px; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); }
+.admin-stat strong { color: var(--accent); font: 600 26px 'Playfair Display',serif; }
+.admin-stat span { color: var(--muted); font-size: 11px; }
+.admin-search { margin: 18px 0; }
+.admin-subheading { margin: 22px 0 12px; font: 600 20px 'Playfair Display',serif; }
+.admin-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 11px; text-align: left; }
+.admin-table th,.admin-table td { padding: 11px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.admin-table th { color: var(--accent); background: var(--surface-2); font-weight: 700; }
+.admin-table td { color: var(--muted); }
+.admin-table tr:last-child td { border-bottom: 0; }
+.admin-table code { font-size: 10px; }
+@media(max-width:600px) { .admin-panel { padding: 15px; margin-top: 15px; } .admin-stats { grid-template-columns: 1fr; } .admin-table { min-width: 680px; } }
