@@ -4,7 +4,7 @@ import {
   ArrowLeft, Pencil, Trash2, X, ImagePlus, Minus, Share2,
   Utensils, SlidersHorizontal, Check, Camera, LogOut, Mail,
   LockKeyhole, UserRound, Eye, EyeOff, Users, Send, Inbox,
-  RefreshCw, AlertCircle
+  RefreshCw, AlertCircle, ArrowUp, ArrowDown, GripVertical
 } from 'lucide-react'
 import { supabase } from './supabase'
 import './App.css'
@@ -155,6 +155,7 @@ function App() {
   const [adminShares, setAdminShares] = useState([])
   const [adminUsersLoading, setAdminUsersLoading] = useState(false)
   const [adminSearch, setAdminSearch] = useState('')
+  const [draggedIngredient, setDraggedIngredient] = useState(null)
   const fileRef = useRef(null)
 
   useEffect(() => {
@@ -278,7 +279,7 @@ function App() {
     setForm({
       title: recipe.title || '', description: recipe.description || '',
       difficulty: recipe.difficulty || 'Snadná', category: recipe.category || 'Ostatní',
-      prep_time: recipe.prep_time || '', servings: recipe.servings || 2,
+      prep_time: recipe.prep_time || '', servings: Number(recipe.servings) > 0 ? String(recipe.servings) : '',
       image: null,
       ingredients: recipe.ingredients?.length ? recipe.ingredients.map(i => ({ name: i.name, amount: i.amount || '', unit: i.unit || '' })) : [{ name: '', amount: '', unit: '' }],
       steps: recipe.steps?.length ? recipe.steps.map(s => s.instruction) : ['']
@@ -288,6 +289,26 @@ function App() {
 
   function changeIngredient(index, field, value) {
     setForm(current => ({ ...current, ingredients: current.ingredients.map((item, i) => i === index ? { ...item, [field]: value } : item) }))
+  }
+
+  function moveIngredient(from, to) {
+    setForm(current => {
+      if (from == null || to == null || from === to || from < 0 || to < 0 || from >= current.ingredients.length || to >= current.ingredients.length) return current
+      const ingredients = [...current.ingredients]
+      const [moved] = ingredients.splice(from, 1)
+      ingredients.splice(to, 0, moved)
+      return { ...current, ingredients }
+    })
+    setDraggedIngredient(null)
+  }
+
+  function finishTouchIngredientDrag(event) {
+    const touch = event.changedTouches?.[0]
+    if (!touch || draggedIngredient == null) return setDraggedIngredient(null)
+    const target = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('[data-ingredient-index]')
+    const targetIndex = target ? Number(target.dataset.ingredientIndex) : null
+    if (targetIndex != null) moveIngredient(draggedIngredient, targetIndex)
+    else setDraggedIngredient(null)
   }
   function changeStep(index, value) {
     setForm(current => ({ ...current, steps: current.steps.map((step, i) => i === index ? value : step) }))
@@ -337,7 +358,7 @@ function App() {
         difficulty: form.difficulty,
         category: form.category,
         prep_time: form.prep_time.trim(),
-        servings: Math.max(1, Number(form.servings) || 1),
+        servings: Number(form.servings) > 0 ? Math.min(100, Math.max(1, Math.round(Number(form.servings)))) : 0,
         updated_at: new Date().toISOString()
       }
       let recipe
@@ -588,12 +609,12 @@ function App() {
             </div>
             {loadingData ? <div className="empty-state"><RefreshCw className="spin" size={25} /><p>Načítám recepty…</p></div> : visibleRecipes.length ? <div className="recipe-grid">
               {visibleRecipes.map(recipe => <article className="recipe-card" key={recipe.id}>
-                <button className="card-image-button" onClick={() => { setSelected(recipe); setServings(recipe.servings || 2) }} aria-label={`Otevřít ${recipe.title}`}>
+                <button className="card-image-button" onClick={() => { setSelected(recipe); setServings(Number(recipe.servings) > 0 ? Number(recipe.servings) : 1) }} aria-label={`Otevřít ${recipe.title}`}>
                   {recipe.image ? <img src={recipe.image} alt={recipe.title} className="card-image" /> : <div className="image-placeholder"><Utensils size={30} /><span>Bez fotografie</span></div>}
                   <span className="category-pill">{recipe.category}</span>
                 </button>
                 <div className="card-content">
-                  <div className="card-title-row"><button className="card-title" onClick={() => { setSelected(recipe); setServings(recipe.servings || 2) }}>{recipe.title}</button>{recipe.owner_id === session.user.id && <button className={`icon-button card-heart ${recipe.favorite ? 'is-favorite' : ''}`} onClick={() => toggleFavorite(recipe)} aria-label="Oblíbený recept"><Heart size={18} fill={recipe.favorite ? 'currentColor' : 'none'} /></button>}</div>
+                  <div className="card-title-row"><button className="card-title" onClick={() => { setSelected(recipe); setServings(Number(recipe.servings) > 0 ? Number(recipe.servings) : 1) }}>{recipe.title}</button>{recipe.owner_id === session.user.id && <button className={`icon-button card-heart ${recipe.favorite ? 'is-favorite' : ''}`} onClick={() => toggleFavorite(recipe)} aria-label="Oblíbený recept"><Heart size={18} fill={recipe.favorite ? 'currentColor' : 'none'} /></button>}</div>
                   <p className="card-description">{recipe.description || 'Bez popisu.'}</p>
                   <div className="card-meta"><span><ChefHat size={15} /> {recipe.difficulty}</span>{recipe.prep_time && <span><Clock3 size={15} /> {recipe.prep_time}</span>}{recipe.owner_id !== session.user.id && <span><Users size={14} /> Sdílený</span>}</div>
                 </div>
@@ -608,11 +629,11 @@ function App() {
             <section className="detail-main">
               <div className="detail-image-wrap">{selectedRecipe.image ? <img src={selectedRecipe.image} alt={selectedRecipe.title} className="detail-image" /> : <div className="image-placeholder detail-placeholder"><Utensils size={42} /><span>Fotografie receptu</span></div>}<span className="image-label">{selectedRecipe.category}</span></div>
               <div className="detail-heading"><div><p className="eyebrow">MOJE KUCHAŘKA</p><h1>{selectedRecipe.title}</h1>{selectedRecipe.description && <p className="detail-description">{selectedRecipe.description}</p>}</div>{(isOwner || isAdmin) && <button className={`icon-button favorite-large ${selectedRecipe.favorite ? 'is-favorite' : ''}`} onClick={() => toggleFavorite(selectedRecipe)} aria-label="Oblíbený recept"><Heart size={22} fill={selectedRecipe.favorite ? 'currentColor' : 'none'} /></button>}</div>
-              <div className="meta-row"><span><ChefHat size={17} /> {selectedRecipe.difficulty}</span>{selectedRecipe.prep_time && <span><Clock3 size={17} /> {selectedRecipe.prep_time}</span>}<span><Utensils size={17} /> {selectedRecipe.servings} porcí</span></div>
+              <div className="meta-row"><span><ChefHat size={17} /> {selectedRecipe.difficulty}</span>{selectedRecipe.prep_time && <span><Clock3 size={17} /> {selectedRecipe.prep_time}</span>}{Number(selectedRecipe.servings) > 0 && <span><Utensils size={17} /> {selectedRecipe.servings} porcí</span>}</div>
               <section className="recipe-section">
-                <div className="section-heading"><h2>Suroviny</h2><span className="muted">Přepočítat porce</span></div>
-                <div className="servings-control"><button className="icon-button small" onClick={() => setServings(v => Math.max(1, v - 1))}><Minus size={15} /></button><strong>{servings} porcí</strong><button className="icon-button small" onClick={() => setServings(v => v + 1)}><Plus size={15} /></button><button className="text-button" onClick={() => setServings(selectedRecipe.servings || 2)}>Původní počet</button></div>
-                <ul className="ingredient-list">{selectedRecipe.ingredients.map(item => <li key={item.id}><span>{item.name}</span><strong>{amountFor(item, selectedRecipe.servings, servings)} {item.unit}</strong></li>)}</ul>
+                <div className="section-heading"><h2>Suroviny</h2>{Number(selectedRecipe.servings) > 0 && <span className="muted">Přepočítat porce</span>}</div>
+                {Number(selectedRecipe.servings) > 0 && <div className="servings-control"><button className="icon-button small" onClick={() => setServings(v => Math.max(1, v - 1))} aria-label="Odebrat porci"><Minus size={15} /></button><strong>{servings} porcí</strong><button className="icon-button small" onClick={() => setServings(v => v + 1)} aria-label="Přidat porci"><Plus size={15} /></button><button className="text-button" onClick={() => setServings(Number(selectedRecipe.servings))}>Původní počet</button></div>}
+                <ul className="ingredient-list">{selectedRecipe.ingredients.map(item => <li key={item.id}><span>{item.name}</span><strong>{Number(selectedRecipe.servings) > 0 ? amountFor(item, selectedRecipe.servings, servings) : (item.amount || '')} {item.unit}</strong></li>)}</ul>
               </section>
               <section className="recipe-section"><h2>Postup přípravy</h2><ol className="steps-list">{selectedRecipe.steps.map((step, index) => <li key={step.id}><span className="step-number">{index + 1}</span><p>{step.instruction}</p></li>)}</ol></section>
             </section>
@@ -634,7 +655,7 @@ function App() {
               <label className="field"><span>Náročnost</span><select value={form.difficulty} onChange={e => setForm(v => ({ ...v, difficulty: e.target.value }))}><option>Snadná</option><option>Střední</option><option>Náročná</option></select></label>
               <label className="field"><span>Kategorie</span><select value={form.category} onChange={e => setForm(v => ({ ...v, category: e.target.value }))}>{CATEGORIES.slice(2).map(c => <option key={c}>{c}</option>)}</select></label>
               <label className="field"><span>Doba přípravy</span><input value={form.prep_time} onChange={e => setForm(v => ({ ...v, prep_time: e.target.value }))} placeholder="Např. 45 minut" /></label>
-              <label className="field"><span>Počet porcí</span><input type="number" min="1" max="100" value={form.servings} onChange={e => setForm(v => ({ ...v, servings: e.target.value }))} /></label>
+              <label className="field"><span>Počet porcí</span><input type="text" inputMode="numeric" value={form.servings} onChange={e => setForm(v => ({ ...v, servings: e.target.value }))} placeholder="Např. 4, x nebo -" /><small className="field-hint">Můžeš nechat prázdné nebo napsat x či -.</small></label>
             </div>
             <div className="form-section-heading"><h3>Fotografie</h3><span>Volitelné · do 10 MB</span></div>
             <div className="photo-upload">
@@ -643,7 +664,7 @@ function App() {
               <input ref={fileRef} className="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { const file = e.target.files?.[0]; if (file && file.size > 10 * 1024 * 1024) setNotice('Fotografie musí mít maximálně 10 MB.'); else if (file) setForm(v => ({ ...v, image: file })); e.target.value = '' }} />
             </div>
             <div className="form-section-heading"><h3>Suroviny</h3><span>Množství a jednotky</span></div>
-            <div className="ingredient-editor">{form.ingredients.map((item, index) => <div className="ingredient-row" key={index}><input aria-label="Surovina" value={item.name} onChange={e => changeIngredient(index, 'name', e.target.value)} placeholder="Např. mouka" /><input aria-label="Množství" value={item.amount} onChange={e => changeIngredient(index, 'amount', e.target.value)} placeholder="Množství" /><input aria-label="Jednotka" value={item.unit} onChange={e => changeIngredient(index, 'unit', e.target.value)} placeholder="g, ml, ks" /><button type="button" className="icon-button remove-row" onClick={() => setForm(v => ({ ...v, ingredients: v.ingredients.length === 1 ? v.ingredients : v.ingredients.filter((_, i) => i !== index) }))} aria-label="Odebrat surovinu"><X size={17} /></button></div>)}<button type="button" className="add-line-button" onClick={() => setForm(v => ({ ...v, ingredients: [...v.ingredients, { name: '', amount: '', unit: '' }] }))}><Plus size={16} /> Přidat surovinu</button></div>
+            <div className="ingredient-editor">{form.ingredients.map((item, index) => <div className={`ingredient-row ${draggedIngredient === index ? 'is-dragging' : ''}`} key={index} data-ingredient-index={index} draggable onDragStart={e => { setDraggedIngredient(index); e.dataTransfer.effectAllowed = 'move' }} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); moveIngredient(draggedIngredient, index) }} onDragEnd={() => setDraggedIngredient(null)}><button type="button" className="ingredient-move" aria-label="Přetáhnout surovinu" title="Podrž a přesuň" onTouchStart={e => { e.preventDefault(); setDraggedIngredient(index) }} onTouchEnd={finishTouchIngredientDrag}><GripVertical size={18} /></button><input aria-label="Surovina" value={item.name} onChange={e => changeIngredient(index, 'name', e.target.value)} placeholder="Např. mouka" /><input aria-label="Množství" value={item.amount} onChange={e => changeIngredient(index, 'amount', e.target.value)} placeholder="Množství" /><input aria-label="Jednotka" value={item.unit} onChange={e => changeIngredient(index, 'unit', e.target.value)} placeholder="g, ml, ks" /><div className="ingredient-actions"><button type="button" className="icon-button move-row" disabled={index === 0} onClick={() => moveIngredient(index, index - 1)} aria-label="Posunout surovinu nahoru"><ArrowUp size={15} /></button><button type="button" className="icon-button move-row" disabled={index === form.ingredients.length - 1} onClick={() => moveIngredient(index, index + 1)} aria-label="Posunout surovinu dolů"><ArrowDown size={15} /></button><button type="button" className="icon-button remove-row" onClick={() => setForm(v => ({ ...v, ingredients: v.ingredients.length === 1 ? v.ingredients : v.ingredients.filter((_, i) => i !== index) }))} aria-label="Odebrat surovinu"><X size={17} /></button></div></div>)}<button type="button" className="add-line-button" onClick={() => setForm(v => ({ ...v, ingredients: [...v.ingredients, { name: '', amount: '', unit: '' }] }))}><Plus size={16} /> Přidat surovinu</button></div>
             <div className="form-section-heading"><h3>Postup přípravy</h3><span>Každý krok zvlášť</span></div>
             <div className="steps-editor">{form.steps.map((step, index) => <div className="step-editor-row" key={index}><span className="step-editor-number">{index + 1}</span><textarea rows="2" value={step} onChange={e => changeStep(index, e.target.value)} placeholder={`Popiš ${index + 1}. krok...`} /><button type="button" className="icon-button remove-row" onClick={() => setForm(v => ({ ...v, steps: v.steps.length === 1 ? v.steps : v.steps.filter((_, i) => i !== index) }))} aria-label="Odebrat krok"><X size={17} /></button></div>)}<button type="button" className="add-line-button" onClick={() => setForm(v => ({ ...v, steps: [...v.steps, ''] }))}><Plus size={16} /> Přidat krok</button></div>
             <div className="form-footer"><span className="required-note">* Povinné pole</span><div><button type="button" className="secondary-button" disabled={busy} onClick={() => setEditorOpen(false)}>Zrušit</button><button type="submit" className="primary-button" disabled={busy}><Check size={17} /> {busy ? 'Ukládám…' : 'Uložit recept'}</button></div></div>
